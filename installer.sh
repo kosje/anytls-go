@@ -64,19 +64,140 @@ get_latest_version() {
     echo -e "${GREEN}检测到 Anytls-go 最新版本为: ${LATEST_VERSION}${PLAIN}"
 }
 
+
+# IP 检测模块
+detect_ip() {
+    echo -e "${YELLOW}正在检测本机网络与公网 IP 地址...${PLAIN}"
+    # IPv4 检测
+    IPV4=$(curl -s4m 4 https://api.ipify.org || curl -s4m 4 https://ifconfig.me || curl -s4m 4 https://icanhazip.com || curl -s4m 4 https://ip.sb)
+    # IPv6 检测
+    IPV6=$(curl -s6m 4 https://api64.ipify.org || curl -s6m 4 https://ifconfig.me || curl -s6m 4 https://icanhazip.com || curl -s6m 4 https://ip.sb)
+
+    # 简单格式校验
+    if [[ ! "$IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        IPV4=""
+    fi
+    if [[ ! "$IPV6" =~ : ]]; then
+        IPV6=""
+    fi
+
+    if [ -n "$IPV4" ] && [ -n "$IPV6" ]; then
+        NET_TYPE="IPv4 / IPv6 双栈"
+        LISTEN_ADDR=":${PORT}"
+    elif [ -n "$IPV4" ]; then
+        NET_TYPE="IPv4 单栈"
+        LISTEN_ADDR="0.0.0.0:${PORT}"
+    elif [ -n "$IPV6" ]; then
+        NET_TYPE="IPv6 单栈"
+        LISTEN_ADDR="[::]:${PORT}"
+    else
+        NET_TYPE="未知网络 (默认 IPv4 兜底)"
+        IPV4="127.0.0.1"
+        LISTEN_ADDR="0.0.0.0:${PORT}"
+    fi
+}
+
+# 输出 Anytls 节点协议与分享链接
+output_anytls_links() {
+    HOST_NAME=$(hostname)
+    BASE_PARAM="security=tls${LINK_SNI}&insecure=1&allowInsecure=1&type=tcp&headerType=none"
+
+    echo -e "${GREEN}========================================${PLAIN}"
+    echo -e "${GREEN}✅ Anytls-go 节点配置与协议信息${PLAIN}"
+    echo -e "${GREEN}========================================${PLAIN}"
+    echo -e "👉 网络环境: ${YELLOW}${NET_TYPE}${PLAIN}"
+    if [ -n "$IPV4" ]; then
+        echo -e "👉 IPv4 地址: ${YELLOW}${IPV4}${PLAIN}"
+    fi
+    if [ -n "$IPV6" ]; then
+        echo -e "👉 IPv6 地址: ${YELLOW}${IPV6}${PLAIN}"
+    fi
+    echo -e "👉 监听地址: ${YELLOW}${LISTEN_ADDR}${PLAIN}"
+    echo -e "👉 连接端口: ${YELLOW}${PORT}${PLAIN}"
+    echo -e "👉 连接密码: ${YELLOW}${PASSWORD}${PLAIN}"
+    if [ -n "$DOMAIN" ]; then
+        echo -e "👉 伪装域名: ${YELLOW}${DOMAIN} (作为 SNI 伪装)${PLAIN}"
+    fi
+    echo -e "${GREEN}----------------------------------------${PLAIN}"
+
+    if [ -n "$IPV4" ] && [ -n "$IPV6" ]; then
+        # 双栈环境：同时输出 IPv4 和 IPv6 两个协议链接
+        ANYTLS_LINK_V4="anytls://${PASSWORD}@${IPV4}:${PORT}?${BASE_PARAM}#${HOST_NAME}-IPv4"
+        ANYTLS_LINK_V6="anytls://${PASSWORD}@[${IPV6}]:${PORT}?${BASE_PARAM}#${HOST_NAME}-IPv6"
+
+        echo -e "🔗 ${GREEN}检测到双栈网络，已输出双栈协议链接 (支持 IPv4 / IPv6 分别连接):${PLAIN}\n"
+        echo -e "🌐 ${GREEN}[IPv4 协议节点]:${PLAIN}"
+        echo -e "${YELLOW}${ANYTLS_LINK_V4}${PLAIN}\n"
+        echo -e "🌐 ${GREEN}[IPv6 协议节点]:${PLAIN}"
+        echo -e "${YELLOW}${ANYTLS_LINK_V6}${PLAIN}"
+        if [ -n "$DOMAIN" ]; then
+            ANYTLS_LINK_DOMAIN="anytls://${PASSWORD}@${DOMAIN}:${PORT}?${BASE_PARAM}#${HOST_NAME}-Domain"
+            echo -e "\n🌐 ${GREEN}[域名双栈节点 (需域名解析 A / AAAA 记录)]:${PLAIN}"
+            echo -e "${YELLOW}${ANYTLS_LINK_DOMAIN}${PLAIN}"
+        fi
+    elif [ -n "$IPV6" ]; then
+        # 仅有 IPv6 环境：输出 IPv6 协议
+        ANYTLS_LINK_V6="anytls://${PASSWORD}@[${IPV6}]:${PORT}?${BASE_PARAM}#${HOST_NAME}-IPv6"
+        echo -e "🔗 ${GREEN}检测到 IPv6 单栈网络，输出 IPv6 协议链接:${PLAIN}"
+        echo -e "${YELLOW}${ANYTLS_LINK_V6}${PLAIN}"
+        if [ -n "$DOMAIN" ]; then
+            ANYTLS_LINK_DOMAIN="anytls://${PASSWORD}@${DOMAIN}:${PORT}?${BASE_PARAM}#${HOST_NAME}-Domain"
+            echo -e "\n🌐 ${GREEN}[域名节点]:${PLAIN}"
+            echo -e "${YELLOW}${ANYTLS_LINK_DOMAIN}${PLAIN}"
+        fi
+    else
+        # 只有 IPv4 环境：只输出 IPv4 协议
+        ANYTLS_LINK_V4="anytls://${PASSWORD}@${IPV4}:${PORT}?${BASE_PARAM}#${HOST_NAME}"
+        echo -e "🔗 ${GREEN}检测到 IPv4 网络，输出 IPv4 协议链接:${PLAIN}"
+        echo -e "${YELLOW}${ANYTLS_LINK_V4}${PLAIN}"
+        if [ -n "$DOMAIN" ]; then
+            ANYTLS_LINK_DOMAIN="anytls://${PASSWORD}@${DOMAIN}:${PORT}?${BASE_PARAM}#${HOST_NAME}-Domain"
+            echo -e "\n🌐 ${GREEN}[域名节点]:${PLAIN}"
+            echo -e "${YELLOW}${ANYTLS_LINK_DOMAIN}${PLAIN}"
+        fi
+    fi
+    echo -e "${GREEN}========================================${PLAIN}"
+    echo -e "服务状态检查: systemctl status anytls"
+}
+
+# 查看现有 Anytls-go 节点信息
+show_anytls_info() {
+    if [ ! -f "$SERVICE_FILE" ]; then
+        echo -e "${RED}未检测到 Anytls-go 服务文件，请先安装！${PLAIN}"
+        return 1
+    fi
+
+    LISTEN_LINE=$(grep -E 'ExecStart=.*anytls-server' "$SERVICE_FILE")
+    PORT=$(echo "$LISTEN_LINE" | grep -oE ':[0-9]+' | tr -d ':' | head -n 1)
+    PASSWORD=$(echo "$LISTEN_LINE" | sed -E 's/.*-p ([^ ]+).*/\1/')
+
+    if [ -z "$PORT" ] || [ -z "$PASSWORD" ]; then
+        echo -e "${RED}无法从服务配置文件中解析端口和密码！${PLAIN}"
+        return 1
+    fi
+
+    detect_ip
+    output_anytls_links
+}
+
 install_anytls() {
     if [ -d "$INSTALL_DIR" ]; then
-        echo -e "${YELLOW}Anytls-go 似乎已经安装。如果需要覆盖安装，请先卸载。${PLAIN}"
+        echo -e "${YELLOW}Anytls-go 似乎已经安装。${PLAIN}"
+        read -p "是否查看现有节点协议链接? [y/n, 默认 y]: " VIEW_NOW </dev/tty
+        if [[ "$VIEW_NOW" != "n" && "$VIEW_NOW" != "N" ]]; then
+            show_anytls_info
+            exit 0
+        fi
+        echo -e "${YELLOW}如果需要重新安装，请先选择卸载后再进行安装。${PLAIN}"
         exit 1
     fi
 
     install_dependencies
     
-    # 获取本机IP
-    PUBLIC_IP=$(curl -s -4 ifconfig.me || curl -s -4 icanhazip.com)
-    if [ -z "$PUBLIC_IP" ]; then
-        PUBLIC_IP="请替换为您的服务器IP"
-    fi
+    PORT=$(shuf -i 10000-65000 -n 1)
+    PASSWORD=$(tr -dc A-Za-z0-9 </dev/urandom | head -c 20)
+
+    detect_ip
 
     echo -e "${GREEN}========================================${PLAIN}"
     echo -e "${YELLOW}是否配置自定义域名作为 SNI 流量伪装?${PLAIN}"
@@ -84,7 +205,7 @@ install_anytls() {
     echo -e "但配置真实域名作为 SNI 有助于提升流量混淆的安全伪装效果。"
     read -p "请输入选项 [y/n，默认 n]: " USE_DOMAIN </dev/tty
 
-    LINK_HOST="$PUBLIC_IP"
+    DOMAIN=""
     LINK_SNI=""
 
     if [[ "$USE_DOMAIN" == "y" || "$USE_DOMAIN" == "Y" ]]; then
@@ -93,19 +214,22 @@ install_anytls() {
             echo -e "${RED}域名不能为空！${PLAIN}"
             exit 1
         fi
-        LINK_HOST="$DOMAIN"
         LINK_SNI="&sni=$DOMAIN"
     fi
 
     get_latest_version
 
-    PORT=$(shuf -i 10000-65000 -n 1)
-    PASSWORD=$(tr -dc A-Za-z0-9 </dev/urandom | head -c 20)
-
     echo -e "${YELLOW}正在下载 Anytls-go ${LATEST_VERSION}...${PLAIN}"
     mkdir -p $INSTALL_DIR
     cd $INSTALL_DIR
-    DOWNLOAD_URL="https://github.com/anytls/anytls-go/releases/download/${LATEST_VERSION}/anytls_${VERSION_NUM}_linux_amd64.zip"
+
+    ARCH=$(uname -m)
+    if [[ "$ARCH" == "aarch64" || "$ARCH" == "arm64" ]]; then
+        ANYTLS_ARCH="arm64"
+    else
+        ANYTLS_ARCH="amd64"
+    fi
+    DOWNLOAD_URL="https://github.com/anytls/anytls-go/releases/download/${LATEST_VERSION}/anytls_${VERSION_NUM}_linux_${ANYTLS_ARCH}.zip"
     
     wget -N --no-check-certificate -O anytls.zip "$DOWNLOAD_URL"
     if [ $? -ne 0 ]; then
@@ -119,7 +243,6 @@ install_anytls() {
     chmod +x anytls-server
 
     echo -e "${YELLOW}正在配置 Systemd 服务...${PLAIN}"
-    # 恢复纯粹的极简底层启动参数，移除所有非官方支持的 flag
     cat > $SERVICE_FILE << EOT
 [Unit]
 Description=AnyTLS Server Service
@@ -129,7 +252,7 @@ After=network-online.target
 Type=simple
 User=root
 WorkingDirectory=${INSTALL_DIR}
-ExecStart=${INSTALL_DIR}/anytls-server -l 0.0.0.0:${PORT} -p ${PASSWORD}
+ExecStart=${INSTALL_DIR}/anytls-server -l ${LISTEN_ADDR} -p ${PASSWORD}
 Restart=always
 RestartSec=3
 
@@ -141,25 +264,7 @@ EOT
     systemctl enable anytls
     systemctl start anytls
 
-    HOST_NAME=$(hostname)
-    
-    # 生成节点分享链接，严格保留 insecure=1 确保协议连通性
-    ANYTLS_LINK="anytls://${PASSWORD}@${LINK_HOST}:${PORT}?security=tls${LINK_SNI}&insecure=1&allowInsecure=1&type=tcp&headerType=none#${HOST_NAME}"
-
-    echo -e "${GREEN}========================================${PLAIN}"
-    echo -e "${GREEN}✅ Anytls-go 安装成功并已设置开机自启！${PLAIN}"
-    echo -e "${GREEN}========================================${PLAIN}"
-    echo -e "👉 监听地址: ${YELLOW}0.0.0.0${PLAIN}"
-    echo -e "👉 连接端口: ${YELLOW}${PORT}${PLAIN}"
-    echo -e "👉 连接密码: ${YELLOW}${PASSWORD}${PLAIN}"
-    if [[ "$USE_DOMAIN" == "y" || "$USE_DOMAIN" == "Y" ]]; then
-        echo -e "👉 绑定域名: ${YELLOW}${DOMAIN} (作为 SNI 伪装)${PLAIN}"
-    fi
-    echo -e "${GREEN}----------------------------------------${PLAIN}"
-    echo -e "🔗 ${GREEN}节点分享链接 (可直接复制导入客户端):${PLAIN}"
-    echo -e "${YELLOW}${ANYTLS_LINK}${PLAIN}"
-    echo -e "${GREEN}========================================${PLAIN}"
-    echo -e "服务状态检查: systemctl status anytls"
+    output_anytls_links
 }
 
 update_anytls() {
@@ -174,7 +279,14 @@ update_anytls() {
 
     echo -e "${YELLOW}正在下载新版本...${PLAIN}"
     cd $INSTALL_DIR
-    DOWNLOAD_URL="https://github.com/anytls/anytls-go/releases/download/${LATEST_VERSION}/anytls_${VERSION_NUM}_linux_amd64.zip"
+
+    ARCH=$(uname -m)
+    if [[ "$ARCH" == "aarch64" || "$ARCH" == "arm64" ]]; then
+        ANYTLS_ARCH="arm64"
+    else
+        ANYTLS_ARCH="amd64"
+    fi
+    DOWNLOAD_URL="https://github.com/anytls/anytls-go/releases/download/${LATEST_VERSION}/anytls_${VERSION_NUM}_linux_${ANYTLS_ARCH}.zip"
     wget -N --no-check-certificate -O anytls.zip "$DOWNLOAD_URL"
     
     if [ $? -ne 0 ]; then
@@ -349,31 +461,33 @@ uninstall_script() {
 echo -e "${GREEN}Anytls-go & Realm 综合管理脚本${PLAIN}"
 echo -e "=========================================="
 echo -e " 1. ${GREEN}安装${PLAIN} Anytls-go 节点"
-echo -e " 2. ${GREEN}更新${PLAIN} Anytls-go 节点"
-echo -e " 3. ${RED}卸载${PLAIN} Anytls-go 节点"
+echo -e " 2. ${GREEN}查看${PLAIN} Anytls-go 节点协议信息"
+echo -e " 3. ${GREEN}更新${PLAIN} Anytls-go 节点"
+echo -e " 4. ${RED}卸载${PLAIN} Anytls-go 节点"
 echo -e "------------------------------------------"
-echo -e " 4. ${GREEN}安装/配置${PLAIN} Realm 极简中转"
-echo -e " 5. ${RED}卸载${PLAIN} Realm 中转"
+echo -e " 5. ${GREEN}安装/配置${PLAIN} Realm 极简中转"
+echo -e " 6. ${RED}卸载${PLAIN} Realm 中转"
 echo -e "------------------------------------------"
-echo -e " 6. ${RED}完全卸载${PLAIN} 本管理脚本及快捷命令"
+echo -e " 7. ${RED}完全卸载${PLAIN} 本管理脚本及快捷命令"
 echo -e "=========================================="
 echo -e " 0. 退出脚本"
 echo -e "=========================================="
-read -p "请输入选项 [0-6]: " num </dev/tty
+read -p "请输入选项 [0-7]: " num </dev/tty
 
 case "$num" in
     1) install_anytls ;;
-    2) update_anytls ;;
-    3)
+    2) show_anytls_info ;;
+    3) update_anytls ;;
+    4)
         read -p "确定要卸载 Anytls-go 吗？(y/n): " confirm </dev/tty
         if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then uninstall_anytls; fi
         ;;
-    4) install_realm ;;
-    5)
+    5) install_realm ;;
+    6)
         read -p "确定要卸载 Realm 中转吗？(y/n): " confirm </dev/tty
         if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then uninstall_realm; fi
         ;;
-    6)
+    7)
         read -p "确定要彻底删除本脚本和快捷命令吗？(y/n): " confirm </dev/tty
         if [[ "$confirm" == "y" || "$confirm" == "Y" ]]; then uninstall_script; fi
         ;;
