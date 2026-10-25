@@ -226,26 +226,37 @@ install_realm() {
     read -p "请输入落地节点端口 [默认 12345]: " REMOTE_PORT </dev/tty
     REMOTE_PORT=${REMOTE_PORT:-12345}
 
-    echo -e "\n${YELLOW}[1/4] 开始检测系统架构并下载 Realm...${PLAIN}"
+    echo -e "\n${YELLOW}[1/4] 开始检测系统架构并下载 Realm (musl 静态编译版)...${PLAIN}"
     ARCH=$(uname -m)
     if [[ "$ARCH" == "x86_64" ]]; then
-        REALM_URL="https://github.com/zhboner/realm/releases/latest/download/realm-x86_64-unknown-linux-gnu.tar.gz"
-    elif [[ "$ARCH" == "aarch64" ]]; then
-        REALM_URL="https://github.com/zhboner/realm/releases/latest/download/realm-aarch64-unknown-linux-gnu.tar.gz"
+        REALM_URL="https://github.com/zhboner/realm/releases/latest/download/realm-x86_64-unknown-linux-musl.tar.gz"
+    elif [[ "$ARCH" == "aarch64" || "$ARCH" == "arm64" ]]; then
+        REALM_URL="https://github.com/zhboner/realm/releases/latest/download/realm-aarch64-unknown-linux-musl.tar.gz"
+    elif [[ "$ARCH" == "armv7"* || "$ARCH" == "armhf" ]]; then
+        REALM_URL="https://github.com/zhboner/realm/releases/latest/download/realm-armv7-unknown-linux-musleabihf.tar.gz"
     else
         echo -e "${RED}❌ 不支持的系统架构: $ARCH${PLAIN}"
         exit 1
     fi
 
-    wget -qO realm.tar.gz "$REALM_URL"
-    if [ $? -ne 0 ]; then
+    # 若已有服务正在运行先暂停，防止覆盖二进制报 Text file busy
+    systemctl stop realm 2>/dev/null
+
+    wget -N --no-check-certificate -qO realm.tar.gz "$REALM_URL" || curl -sL -k -o realm.tar.gz "$REALM_URL"
+    if [ $? -ne 0 ] || [ ! -s realm.tar.gz ]; then
         echo -e "${RED}❌ 下载 Realm 失败，请检查中转机网络是否能正常访问 GitHub。${PLAIN}"
+        rm -f realm.tar.gz
         exit 1
     fi
 
     tar -xf realm.tar.gz
+    if [ ! -f realm ]; then
+        echo -e "${RED}❌ 解压 Realm 失败！${PLAIN}"
+        rm -f realm.tar.gz
+        exit 1
+    fi
     chmod +x realm
-    mv realm $REALM_BIN
+    mv -f realm $REALM_BIN
     rm -f realm.tar.gz
 
     echo -e "${YELLOW}[2/4] 生成配置文件...${PLAIN}"
@@ -272,6 +283,7 @@ Type=simple
 User=root
 Restart=on-failure
 RestartSec=5s
+LimitNOFILE=1048576
 ExecStart=${REALM_BIN} -c ${REALM_CONF_DIR}/config.toml
 
 [Install]
