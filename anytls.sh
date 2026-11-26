@@ -33,20 +33,34 @@ install_dependencies() {
     for dep in "${deps[@]}"; do
         command_exists "$dep" || missing+=("$dep")
     done
-    [ ${#missing[@]} -eq 0 ] && return 0
 
-    echo -e "${YELLOW}正在安装依赖: ${missing[*]} ...${PLAIN}"
-    if command_exists apt; then
-        apt update -y >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt install -y "${missing[@]}" >/dev/null 2>&1
-    elif command_exists dnf; then
-        dnf install -y "${missing[@]}" >/dev/null 2>&1
-    elif command_exists yum; then
-        yum install -y "${missing[@]}" >/dev/null 2>&1
-    elif command_exists apk; then
-        apk add --no-cache "${missing[@]}" >/dev/null 2>&1
-    else
-        echo -e "${RED}不支持的包管理器，请手动安装: ${missing[*]}${PLAIN}"
-        exit 1
+    if [ ${#missing[@]} -gt 0 ]; then
+        echo -e "${YELLOW}正在安装依赖: ${missing[*]} ...${PLAIN}"
+        if command_exists apt; then
+            apt update -y >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt install -y "${missing[@]}" >/dev/null 2>&1
+        elif command_exists dnf; then
+            dnf install -y "${missing[@]}" >/dev/null 2>&1
+        elif command_exists yum; then
+            yum install -y "${missing[@]}" >/dev/null 2>&1
+        elif command_exists apk; then
+            apk add --no-cache "${missing[@]}" >/dev/null 2>&1
+        else
+            echo -e "${RED}不支持的包管理器，请手动安装: ${missing[*]}${PLAIN}"
+            exit 1
+        fi
+    fi
+
+    if ! command_exists qrencode; then
+        echo -e "${YELLOW}正在安装二维码工具 qrencode ...${PLAIN}"
+        if command_exists apt; then
+            apt update -y >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt install -y qrencode >/dev/null 2>&1 || true
+        elif command_exists dnf; then
+            dnf install -y qrencode >/dev/null 2>&1 || true
+        elif command_exists yum; then
+            yum install -y qrencode >/dev/null 2>&1 || true
+        elif command_exists apk; then
+            apk add --no-cache libqrencode-tools >/dev/null 2>&1 || true
+        fi
     fi
 }
 
@@ -148,15 +162,27 @@ EOF
     fi
 }
 
+print_qr() {
+    local link="$1"
+    if command_exists qrencode; then
+        echo -e "${SKYBLUE}[二维码 (小火箭/客户端扫码导入)]:${PLAIN}"
+        qrencode -t ANSIUTF8 "$link"
+        echo ""
+    else
+        echo -e "${YELLOW}提示：未检测到 qrencode，跳过二维码显示（不影响节点链接使用）。${PLAIN}\n"
+    fi
+}
+
 generate_links() {
     detect_ip
     local host_name
     host_name=$(hostname | tr ' ' '_')
+    local query="security=tls&sni=${SNI_DOMAIN}&insecure=1&allowInsecure=1&type=tcp&headerType=none"
     : > "$URL_FILE"
 
     echo ""
     echo -e "${GREEN}========================================${PLAIN}"
-    echo -e "${GREEN}✅ AnyTLS 节点部署完成${PLAIN}"
+    echo -e "${GREEN}✅ AnyTLS 节点信息${PLAIN}"
     echo -e "${GREEN}========================================${PLAIN}"
     echo -e "网络环境: ${YELLOW}${NET_TYPE}${PLAIN}"
     echo -e "监听端口: ${YELLOW}${PORT}${PLAIN}"
@@ -165,24 +191,27 @@ generate_links() {
     echo -e "${GREEN}----------------------------------------${PLAIN}"
 
     if [ -n "$IPV4" ]; then
-        local link_v4="anytls://${PASSWORD}@${IPV4}:${PORT}?sni=${SNI_DOMAIN}&insecure=1#${host_name}-AnyTLS-v4"
+        local link_v4="anytls://${PASSWORD}@${IPV4}:${PORT}?${query}#${host_name}-AnyTLS-v4"
         echo "$link_v4" >> "$URL_FILE"
         echo -e "${SKYBLUE}[IPv4 节点链接]:${PLAIN}"
         echo -e "${PURPLE}${link_v4}${PLAIN}\n"
+        print_qr "$link_v4"
     fi
 
     if [ -n "$IPV6" ]; then
-        local link_v6="anytls://${PASSWORD}@[${IPV6}]:${PORT}?sni=${SNI_DOMAIN}&insecure=1#${host_name}-AnyTLS-v6"
+        local link_v6="anytls://${PASSWORD}@[${IPV6}]:${PORT}?${query}#${host_name}-AnyTLS-v6"
         echo "$link_v6" >> "$URL_FILE"
         echo -e "${SKYBLUE}[IPv6 节点链接]:${PLAIN}"
         echo -e "${PURPLE}${link_v6}${PLAIN}\n"
+        print_qr "$link_v6"
     fi
 
     if [ -z "$IPV4" ] && [ -z "$IPV6" ]; then
-        local link_local="anytls://${PASSWORD}@127.0.0.1:${PORT}?sni=${SNI_DOMAIN}&insecure=1#${host_name}-AnyTLS"
+        local link_local="anytls://${PASSWORD}@127.0.0.1:${PORT}?${query}#${host_name}-AnyTLS"
         echo "$link_local" >> "$URL_FILE"
         echo -e "${YELLOW}未能自动获取公网 IP，请手动替换链接中的 IP 地址:${PLAIN}"
         echo -e "${PURPLE}${link_local}${PLAIN}\n"
+        print_qr "$link_local"
     fi
 
     echo -e "${GREEN}========================================${PLAIN}"
